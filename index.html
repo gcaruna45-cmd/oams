@@ -828,6 +828,11 @@
           <div class="page-header">
             <h2>Leave &amp; Movement Records</h2>
             <div class="btn-group no-print">
+              <label class="btn btn-gold admin-only" style="cursor:pointer;" title="Excel (.xlsx / .csv) columns: Rank, Name, Officer Number, Category, From Date, To Date, From Time, To Time">
+                Import (.xlsx)
+                <input type="file" id="importRecordsFile" accept=".xlsx,.xls,.csv" style="display:none;" onchange="importRecordsExcel(event)" />
+              </label>
+              <button class="btn btn-success" onclick="exportRecordsExcel()">Export (.xlsx)</button>
               <button class="btn btn-primary admin-only" onclick="openRecordModal()">+ Add New Record</button>
             </div>
           </div>
@@ -1878,6 +1883,105 @@
       document.getElementById("recFromFilter").value = "";
       document.getElementById("recToFilter").value = "";
       renderRecords();
+    }
+
+    function exportRecordsExcel() {
+      const db = loadDB();
+      if (db.records.length === 0) {
+        alert("No leave or movement records to export.");
+        return;
+      }
+      const rows = db.records.map((r) => ({
+        "Rank": r.rank,
+        "Name": r.name,
+        "Officer Number": r.officerNumber,
+        "Category": r.category,
+        "From Date": r.fromDate,
+        "To Date": r.toDate,
+        "From Time": r.fromTime,
+        "To Time": r.toTime
+      }));
+      if (typeof XLSX !== "undefined") {
+        const ws = XLSX.utils.json_to_sheet(rows);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Leave_Records");
+        XLSX.writeFile(wb, `SLN_Leave_Records_${new Date().toISOString().split("T")[0]}.xlsx`);
+        addLog("EXPORT_RECORDS_XLSX", `Exported ${rows.length} record(s) to .xlsx`);
+      } else {
+        const headers = ["Rank", "Name", "Officer Number", "Category", "From Date", "To Date", "From Time", "To Time"];
+        const csv = "\uFEFF" + [headers.join(","), ...rows.map((r) => headers.map((h) => `"${String(r[h]).replace(/"/g, '""')}"`).join(","))].join("\n");
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `SLN_Leave_Records_${new Date().toISOString().split("T")[0]}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+    }
+
+    function importRecordsExcel(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      if (typeof XLSX === "undefined") {
+        alert("Excel (.xlsx) library failed to load. Please check your internet connection.");
+        event.target.value = "";
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const data = new Uint8Array(e.target.result);
+          const workbook = XLSX.read(data, { type: "array" });
+          const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+          const jsonRows = XLSX.utils.sheet_to_json(firstSheet, { defval: "", raw: false });
+          if (jsonRows.length === 0) {
+            alert("The Excel file is empty.");
+            return;
+          }
+          const db = loadDB();
+          let added = 0;
+          jsonRows.forEach((row, idx) => {
+            const norm = {};
+            Object.keys(row).forEach((k) => { norm[k.trim().toLowerCase()] = String(row[k]).trim(); });
+            const rank = norm["rank"] || "";
+            const name = norm["name"] || "";
+            const officerNumber = norm["officer number"] || norm["officernumber"] || norm["officer no"] || "";
+            const category = norm["category"] || "Leave";
+            const fromDate = norm["from date"] || norm["fromdate"] || "";
+            const toDate = norm["to date"] || norm["todate"] || fromDate;
+            const fromTime = norm["from time"] || norm["fromtime"] || "08:00";
+            const toTime = norm["to time"] || norm["totime"] || "17:00";
+            if (!name || !fromDate) return;
+            const matchedOff = db.officers.find((o) => o.officerNumber.toLowerCase() === officerNumber.toLowerCase() || o.name.toLowerCase() === name.toLowerCase());
+            db.records.unshift({
+              id: "rec-" + Date.now() + "-" + idx,
+              officerId: matchedOff ? matchedOff.id : "",
+              rank: rank || (matchedOff ? matchedOff.rank : ""),
+              name: name || (matchedOff ? matchedOff.name : ""),
+              officerNumber: officerNumber || (matchedOff ? matchedOff.officerNumber : ""),
+              category,
+              fromDate,
+              toDate,
+              fromTime,
+              toTime
+            });
+            added++;
+          });
+          if (added > 0) {
+            saveDB(db);
+            addLog("IMPORT_RECORDS_XLSX", `Imported ${added} record(s) from ${file.name}`);
+            refreshAll();
+            alert(`Successfully imported ${added} record(s)!`);
+          } else {
+            alert("No valid records found. Expected columns: Rank, Name, Officer Number, Category, From Date, To Date, From Time, To Time");
+          }
+        } catch (err) {
+          alert("Failed to read Excel file: " + err.message);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+      event.target.value = "";
     }
 
     // Reports & Export
