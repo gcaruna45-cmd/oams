@@ -653,8 +653,8 @@
       </nav>
 
       <main class="content">
-        <div class="drive-banner no-print">
-          <strong>Cloud Sync Active (Firebase):</strong> All changes made by Admin are automatically synced in real time to all connected users.
+        <div id="syncBanner" class="drive-banner no-print">
+          <strong>Cloud Sync (Firebase):</strong> <span id="syncStatusText">Connecting...</span>
         </div>
 
         <!-- DASHBOARD -->
@@ -1219,6 +1219,17 @@
       measurementId: "G-WNGEHTM4K9"
     };
 
+    function setSyncStatus(msg, isError = false) {
+      const el = document.getElementById("syncStatusText");
+      const banner = document.getElementById("syncBanner");
+      if (el) el.textContent = msg;
+      if (banner) {
+        banner.style.background = isError ? "#fee2e2" : "#eff6ff";
+        banner.style.borderColor = isError ? "#fecaca" : "#bfdbfe";
+        banner.style.color = isError ? "#991b1b" : "#1e3a8a";
+      }
+    }
+
     let firestoreDoc = null;
     try {
       if (typeof firebase !== "undefined") {
@@ -1229,17 +1240,24 @@
           if (snap.exists) {
             const remoteData = snap.data();
             localStorage.setItem(STORAGE_KEY, JSON.stringify(remoteData));
+            setSyncStatus("Connected & synced in real time.");
             if (currentUser) refreshAll();
           } else {
             const initial = loadDB();
-            firestoreDoc.set(initial).catch(() => {});
+            firestoreDoc.set(initial)
+              .then(() => setSyncStatus("Connected & initialized cloud database."))
+              .catch((err) => setSyncStatus("Cloud write error: " + err.message, true));
           }
         }, (err) => {
           console.warn("Firestore sync listener error:", err);
+          setSyncStatus("Sync error: " + err.message, true);
         });
+      } else {
+        setSyncStatus("Firebase SDK failed to load (offline mode).", true);
       }
     } catch (e) {
       console.warn("Firebase init error:", e);
+      setSyncStatus("Firebase init error: " + e.message, true);
     }
 
     function getDefaultDB() {
@@ -1322,7 +1340,13 @@
     function saveDB(db) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
       if (firestoreDoc) {
-        firestoreDoc.set(db).catch((err) => console.warn("Firestore save error:", err));
+        setSyncStatus("Saving to cloud...");
+        firestoreDoc.set(db)
+          .then(() => setSyncStatus("Saved & synced to cloud (" + new Date().toLocaleTimeString() + ")"))
+          .catch((err) => {
+            console.warn("Firestore save error:", err);
+            setSyncStatus("Cloud save failed: " + err.message, true);
+          });
       }
     }
 
