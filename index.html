@@ -1399,6 +1399,7 @@
       }
       err.style.display = "none";
       currentUser = found;
+      localStorage.setItem("sln_current_user", JSON.stringify(found));
       addLog("LOGIN", `Signed in as ${found.username} (${found.role})`);
       enterApp();
     });
@@ -1406,6 +1407,8 @@
     document.getElementById("logoutBtn").addEventListener("click", () => {
       addLog("LOGOUT", `Signed out (${currentUser.username})`);
       currentUser = null;
+      localStorage.removeItem("sln_current_user");
+      sessionStorage.removeItem("sln_active_section");
       document.getElementById("appShell").style.display = "none";
       document.getElementById("loginScreen").style.display = "flex";
       document.getElementById("loginForm").reset();
@@ -1432,6 +1435,7 @@
     });
 
     function switchSection(sec) {
+      sessionStorage.setItem("sln_active_section", sec);
       document.querySelectorAll(".nav-item").forEach((n) => n.classList.toggle("active", n.dataset.section === sec));
       document.querySelectorAll(".section").forEach((s) => s.classList.toggle("active", s.id === `sec-${sec}`));
       refreshAll();
@@ -2280,6 +2284,17 @@
     }
 
     initRankDropdowns();
+
+    // Restore login session on page refresh
+    try {
+      const savedUser = localStorage.getItem("sln_current_user");
+      if (savedUser) {
+        currentUser = JSON.parse(savedUser);
+        const savedSec = sessionStorage.getItem("sln_active_section") || "dashboard";
+        enterApp();
+        switchSection(savedSec);
+      }
+    } catch {}
   </script>
 </body>
 </html>
